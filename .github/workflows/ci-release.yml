@@ -78,7 +78,7 @@ jobs:
           addon = os.environ["ADDON_NAME"]
           log_path = os.path.join(os.environ["WORKSPACE"], "wowless.log")
           toc_marker = f"using toc Interface/AddOns/{addon}/{addon}.toc"
-          load_marker = f'sending event ADDON_LOADED ("{addon}", false)'
+          load_re = re.compile(rf'sending event ADDON_LOADED \("{re.escape(addon)}", (?:true|false)\)')
           addon_marker = f"Interface/AddOns/{addon}/"
           has_toc = has_load = False
           errors, warnings = [], []
@@ -88,7 +88,7 @@ jobs:
               for idx, line in enumerate(fh, 1):
                   if toc_marker in line:
                       has_toc = True
-                  if load_marker in line:
+                  if load_re.search(line):
                       has_load = True
                   if err_re.match(line):
                       errors.append(f"{idx}: {line.rstrip()}")
@@ -97,7 +97,7 @@ jobs:
           if not has_toc:
               sys.exit(f"wowless did not resolve {toc_marker}")
           if not has_load:
-              sys.exit(f"wowless did not fire {load_marker}")
+              sys.exit(f'wowless did not fire sending event ADDON_LOADED ("{addon}", true|false)')
           if errors:
               print("\n".join(errors[:50]))
               sys.exit(f"wowless reported {len(errors)} Lua error(s)")
