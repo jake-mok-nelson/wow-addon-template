@@ -1,8 +1,5 @@
 package-as: MyAddon
 
-move-folders:
-  MyAddon/MyAddon: MyAddon
-
 ignore:
   - .github
   - .gitignore
@@ -11,4 +8,5 @@ ignore:
   - AGENTS.md
   - Makefile
   - README.md
+  - dist
   - scripts

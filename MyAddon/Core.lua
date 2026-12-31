@@ -7,44 +7,68 @@ NS.Version = (type(metaVersion) == "string" and metaVersion ~= "") and metaVersi
 
 NS.Errors = {}
 local errorSeen = {}
+local MAX_ERRORS = 50
 
 function NS.IsSecret(val)
     return issecretvalue ~= nil and issecretvalue(val)
 end
 
+local function SafeText(val)
+    if NS.IsSecret(val) then
+        return "<secret>"
+    end
+    return tostring(val)
+end
+
 function NS.Print(msg)
     local out = DEFAULT_CHAT_FRAME
     if out and out.AddMessage then
-        out:AddMessage("|cff9b5de5" .. NS.Name .. "|r: " .. tostring(msg))
+        out:AddMessage("|cff9b5de5" .. NS.Name .. "|r: " .. SafeText(msg))
     end
 end
 
 function NS.RecordError(context, err)
-    local key = tostring(context) .. ":" .. tostring(err)
-    if errorSeen[key] then
+    local key = SafeText(context) .. ":" .. SafeText(err)
+    if errorSeen[key] or #NS.Errors >= MAX_ERRORS then
         return
     end
     errorSeen[key] = true
     tinsert(NS.Errors, key)
     if #NS.Errors <= 5 then
-        NS.Print("Error in " .. tostring(context) .. ": " .. tostring(err))
+        NS.Print("Error in " .. SafeText(context) .. ": " .. SafeText(err))
     end
 end
 
-function NS.SafeHook(obj, method, fn, label)
-    if not obj or type(obj[method]) ~= "function" then
+-- Supports both SafeHook("GlobalFunc", fn, label) and SafeHook(obj, "Method", fn, label)
+function NS.SafeHook(target, methodOrFn, fnOrLabel, label)
+    if type(target) == "string" then
+        if type(_G[target]) ~= "function" then
+            return
+        end
+        hooksecurefunc(target, function(...)
+            local ok, err = pcall(methodOrFn, ...)
+            if not ok then
+                NS.RecordError(fnOrLabel or target, err)
+            end
+        end)
         return
     end
-    hooksecurefunc(obj, method, function(...)
-        local ok, err = pcall(fn, ...)
+    if not target or (target.IsForbidden and target:IsForbidden()) then
+        return
+    end
+    if type(target[methodOrFn]) ~= "function" then
+        return
+    end
+    hooksecurefunc(target, methodOrFn, function(...)
+        local ok, err = pcall(fnOrLabel, ...)
         if not ok then
-            NS.RecordError(label or method, err)
+            NS.RecordError(label or methodOrFn, err)
         end
     end)
 end
 
 function NS.FormatBanner(name, version)
-    return tostring(name) .. " v" .. tostring(version)
+    return SafeText(name) .. " v" .. SafeText(version)
 end
 
 function NS.RunSelfTests()
@@ -56,19 +80,21 @@ end
 local frame = CreateFrame("Frame")
 frame:RegisterEvent("ADDON_LOADED")
 frame:RegisterEvent("PLAYER_LOGIN")
-frame:SetScript("OnEvent", function(_, event, arg1)
+frame:SetScript("OnEvent", function(self, event, arg1)
     if event == "ADDON_LOADED" and arg1 == NS.Name then
         if type(MyAddonDB) ~= "table" then
             MyAddonDB = {}
         end
+        self:UnregisterEvent("ADDON_LOADED")
     elseif event == "PLAYER_LOGIN" then
         NS.Print("Loaded " .. NS.FormatBanner(NS.Name, NS.Version) .. " (/myaddon test)")
+        self:UnregisterEvent("PLAYER_LOGIN")
     end
 end)
 
 SLASH_MYADDON1 = "/myaddon"
 SlashCmdList.MYADDON = function(msg)
-    local cmd = (strtrim and strtrim(msg or "") or ""):lower()
+    local cmd = (SafeText(msg or ""):match("^%s*(.-)%s*$")):lower()
     if cmd == "test" then
         NS.RunSelfTests()
     elseif cmd == "errors" then

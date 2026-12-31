@@ -9,12 +9,12 @@ Reusable template repository for **World of Warcraft** addons (defaulting to **W
 
 ## Use This Template
 1. Click **Use this template** → create your new repository.
-2. Rename `MyAddon/` and `MyAddon/MyAddon.toc` to your addon name, then update:
-   - `MyAddon/MyAddon.toc` (`## Interface:`, `## Title:`, `## Notes:`, `## Author:`, `## Version: 0.1.0`, `## SavedVariables:`)
-   - `MyAddon/Core.lua` (global table name, SavedVariables table, slash command)
-   - `.luacheckrc` (`globals`) and `.pkgmeta` (`package-as` / `move-folders`)
-3. If targeting another WoW flavor instead of WoW Forever, update `## Interface:` in the `.toc` and `WOWLESS_PRODUCT` in `.github/workflows/ci-release.yml` (`wow`, `wow_classic_era`, `wow_classic`, `wowf`).
-4. Push to `main` — CI runs `make test` + `wowless`, and automatically tags & publishes `v0.1.0` with `<AddonName>-0.1.0.zip`.
+2. Rename `MyAddon/` and `MyAddon/MyAddon.toc` to your addon name (`^[A-Za-z0-9_]+$`), then update:
+   - `<AddonName>/<AddonName>.toc` (`## Interface:`, `## Title:`, `## Notes:`, `## Author:`, `## Version: 0.1.0`, `## SavedVariables:`)
+   - `<AddonName>/Core.lua` (global table name, `"MyAddon"` fallback, `SavedVariables` table, `RunSelfTests`, slash command `/myaddon`)
+   - `.luacheckrc` (`globals`) and `.pkgmeta` (`package-as`)
+3. If targeting another WoW flavor instead of WoW Forever, update `## Interface:` in the `.toc` and `WOWLESS_PRODUCT` in `.github/workflows/ci-release.yml` (`wow`, `wow_classic_era`, `wow_classic`, `wowf`), and verify `WOWLESS_REF` supports that build.
+4. Push to `main` — CI runs `make test` + `wowless`, and automatically tags & publishes `v0.1.0` with `<AddonName>-0.1.0.zip` (auto-release is skipped while the folder is still named `MyAddon`, so your first release after renaming won't collide with `v0.1.0`).
 
 > `Makefile`, `scripts/install.sh`, `scripts/verify_addon.py`, and `.github/workflows/ci-release.yml` all **auto-detect** the single `<AddonName>/<AddonName>.toc` directory.
 

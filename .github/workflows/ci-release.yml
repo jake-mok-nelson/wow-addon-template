@@ -7,6 +7,7 @@ on:
 
 env:
   # wowless product target (e.g. wowf, wow, wow_classic_era, wow_classic)
+  # When changing WOWLESS_PRODUCT, also confirm WOWLESS_REF supports that build.
   WOWLESS_PRODUCT: wowf
   WOWLESS_REF: 2c2432711f150360fd0fe3548ff71d435e00cbd6
 
@@ -28,6 +29,11 @@ jobs:
             exit 1
           fi
           addon="$(dirname "${tocs[0]}")"
+          toc_base="$(basename "${tocs[0]}" .toc)"
+          if [[ "$toc_base" != "$addon" ]]; then
+            echo "TOC filename '${toc_base}.toc' does not match folder '${addon}'" >&2
+            exit 1
+          fi
           echo "name=${addon}" >> "$GITHUB_OUTPUT"
           echo "Detected addon: ${addon}"
       - name: Install check tools
@@ -45,35 +51,61 @@ jobs:
       - uses: actions/cache@v4
         with:
           path: wowless/vcpkg-cache
-          key: vcpkg-wowless-${{ runner.os }}-${{ hashFiles('wowless/vcpkg.json') }}
-          restore-keys: vcpkg-wowless-${{ runner.os }}-
+          key: vcpkg-wowless-${{ runner.os }}-${{ env.WOWLESS_REF }}-${{ hashFiles('wowless/vcpkg.json', 'wowless/vcpkg-configuration.json') }}
+          restore-keys: |
+            vcpkg-wowless-${{ runner.os }}-${{ env.WOWLESS_REF }}-
+            vcpkg-wowless-${{ runner.os }}-
       - name: Build and run wowless (${{ env.WOWLESS_PRODUCT }})
         working-directory: wowless
         env:
+          ADDON_NAME: ${{ steps.addon.outputs.name }}
+          WORKSPACE: ${{ github.workspace }}
           VCPKG_DEFAULT_BINARY_CACHE: ${{ github.workspace }}/wowless/vcpkg-cache
         run: |
           mkdir -p "$VCPKG_DEFAULT_BINARY_CACHE"
           cmake --preset default
           cmake --build --preset default --target "wowless_${WOWLESS_PRODUCT}" "${WOWLESS_PRODUCT}"
           "build/wowless_${WOWLESS_PRODUCT}" run -p "${WOWLESS_PRODUCT}" -l 3 \
-            --addondir "${{ github.workspace }}/${{ steps.addon.outputs.name }}" \
-            -o "${{ github.workspace }}/wowless.log"
+            --addondir "${WORKSPACE}/${ADDON_NAME}" \
+            -o "${WORKSPACE}/wowless.log"
       - name: Check wowless log for errors
+        env:
+          ADDON_NAME: ${{ steps.addon.outputs.name }}
+          WORKSPACE: ${{ github.workspace }}
         run: |
-          ADDON="${{ steps.addon.outputs.name }}"
-          LOG="${{ github.workspace }}/wowless.log"
-          grep -q "using toc Interface/AddOns/${ADDON}/${ADDON}.toc" "$LOG"
-          grep -q "sending event ADDON_LOADED (\"${ADDON}\", false)" "$LOG"
-          # wowless calls os.exit(0) on Lua errors, so inspect the log directly
-          if grep -nE '^\[[0-9.]+\] error:' "$LOG"; then
-            echo "::error::wowless reported Lua errors (see wowless.log artifact)"
-            exit 1
-          fi
-          if grep -nE "^\[[0-9.]+\] warning:.*${ADDON}" "$LOG"; then
-            echo "::error::wowless reported ${ADDON} warnings (see wowless.log artifact)"
-            exit 1
-          fi
-          echo "wowless ${WOWLESS_PRODUCT} check passed: 0 errors, 0 ${ADDON} warnings."
+          python3 - <<'PY'
+          import os, re, sys
+          addon = os.environ["ADDON_NAME"]
+          log_path = os.path.join(os.environ["WORKSPACE"], "wowless.log")
+          toc_marker = f"using toc Interface/AddOns/{addon}/{addon}.toc"
+          load_marker = f'sending event ADDON_LOADED ("{addon}", false)'
+          addon_marker = f"Interface/AddOns/{addon}/"
+          has_toc = has_load = False
+          errors, warnings = [], []
+          err_re = re.compile(r"^\[\d+\.\d+\] error:")
+          warn_re = re.compile(r"^\[\d+\.\d+\] warning:")
+          with open(log_path, encoding="utf-8", errors="replace") as fh:
+              for idx, line in enumerate(fh, 1):
+                  if toc_marker in line:
+                      has_toc = True
+                  if load_marker in line:
+                      has_load = True
+                  if err_re.match(line):
+                      errors.append(f"{idx}: {line.rstrip()}")
+                  elif warn_re.match(line) and addon_marker in line:
+                      warnings.append(f"{idx}: {line.rstrip()}")
+          if not has_toc:
+              sys.exit(f"wowless did not resolve {toc_marker}")
+          if not has_load:
+              sys.exit(f"wowless did not fire {load_marker}")
+          if errors:
+              print("\n".join(errors[:50]))
+              sys.exit(f"wowless reported {len(errors)} Lua error(s)")
+          if warnings:
+              print("\n".join(warnings[:50]))
+              sys.exit(f"wowless reported {len(warnings)} warning(s) in {addon}")
+          print(f"wowless check passed for {addon}: 0 errors, 0 warnings.")
+          PY
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -103,7 +135,17 @@ jobs:
             exit 1
           fi
           addon="$(dirname "${tocs[0]}")"
-          ver="$(awk '/^## Version:/ {print $3}' "${tocs[0]}")"
+          toc_base="$(basename "${tocs[0]}" .toc)"
+          if [[ "$toc_base" != "$addon" ]]; then
+            echo "TOC filename '${toc_base}.toc' does not match folder '${addon}'" >&2
+            exit 1
+          fi
+          if [[ "$addon" == "MyAddon" ]]; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            echo "Skipping auto-release for unrenamed template 'MyAddon'."
+            exit 0
+          fi
+          ver="$(awk '/^## Version:/ {sub(/^## Version:[[:space:]]*/, ""); sub(/[[:space:]\r]*$/, ""); print; exit}' "${tocs[0]}")"
           if ! [[ "$ver" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
             echo "Invalid TOC version: '$ver'" >&2
             exit 1
@@ -112,29 +154,31 @@ jobs:
           echo "ver=${ver}" >> "$GITHUB_OUTPUT"
           echo "tag=v${ver}" >> "$GITHUB_OUTPUT"
           if git rev-parse -q --verify "refs/tags/v${ver}" >/dev/null; then
-            echo "exists=true" >> "$GITHUB_OUTPUT"
+            echo "skip=true" >> "$GITHUB_OUTPUT"
             echo "Tag v${ver} already exists — skipping release."
           else
-            echo "exists=false" >> "$GITHUB_OUTPUT"
+            echo "skip=false" >> "$GITHUB_OUTPUT"
           fi
       - name: Package addon
-        if: steps.ver.outputs.exists == 'false'
+        if: steps.ver.outputs.skip == 'false'
+        env:
+          ADDON_NAME: ${{ steps.ver.outputs.addon }}
+          VERSION: ${{ steps.ver.outputs.ver }}
         run: |
-          ADDON="${{ steps.ver.outputs.addon }}"
-          VER="${{ steps.ver.outputs.ver }}"
           mkdir -p dist
-          zip -r "dist/${ADDON}-${VER}.zip" "${ADDON}"
-          unzip -l "dist/${ADDON}-${VER}.zip"
+          zip -ry "dist/${ADDON_NAME}-${VERSION}.zip" "${ADDON_NAME}"
+          unzip -l "dist/${ADDON_NAME}-${VERSION}.zip"
       - name: Publish GitHub Release
-        if: steps.ver.outputs.exists == 'false'
+        if: steps.ver.outputs.skip == 'false'
         env:
           GH_TOKEN: ${{ github.token }}
+          ADDON_NAME: ${{ steps.ver.outputs.addon }}
+          TAG: ${{ steps.ver.outputs.tag }}
+          VERSION: ${{ steps.ver.outputs.ver }}
+          TARGET_SHA: ${{ github.sha }}
         run: |
-          ADDON="${{ steps.ver.outputs.addon }}"
-          TAG="${{ steps.ver.outputs.tag }}"
-          VER="${{ steps.ver.outputs.ver }}"
           gh release create "${TAG}" \
-            "dist/${ADDON}-${VER}.zip" \
-            --target "${{ github.sha }}" \
-            --title "${ADDON} ${TAG}" \
+            "dist/${ADDON_NAME}-${VERSION}.zip" \
+            --target "${TARGET_SHA}" \
+            --title "${ADDON_NAME} ${TAG}" \
             --generate-notes
