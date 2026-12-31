@@ -1,0 +1,140 @@
+name: CI & Release
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+env:
+  # wowless product target (e.g. wowf, wow, wow_classic_era, wow_classic)
+  WOWLESS_PRODUCT: wowf
+  WOWLESS_REF: 2c2432711f150360fd0fe3548ff71d435e00cbd6
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    concurrency:
+      group: test-${{ github.ref }}
+      cancel-in-progress: true
+    steps:
+      - uses: actions/checkout@v4
+      - name: Detect addon directory
+        id: addon
+        run: |
+          shopt -s nullglob
+          tocs=(*/*.toc)
+          if [[ ${#tocs[@]} -ne 1 ]]; then
+            echo "Expected 1 <AddonName>/<AddonName>.toc folder, found ${#tocs[@]}" >&2
+            exit 1
+          fi
+          addon="$(dirname "${tocs[0]}")"
+          echo "name=${addon}" >> "$GITHUB_OUTPUT"
+          echo "Detected addon: ${addon}"
+      - name: Install check tools
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends lua-check
+      - name: Run static checks and luacheck
+        run: make test
+      - uses: actions/checkout@v4
+        with:
+          repository: wowless/wowless
+          ref: ${{ env.WOWLESS_REF }}
+          submodules: true
+          path: wowless
+      - name: Install wowless build dependencies
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends autoconf-archive libltdl-dev ninja-build
+      - uses: actions/cache@v4
+        with:
+          path: wowless/vcpkg-cache
+          key: vcpkg-wowless-${{ runner.os }}-${{ hashFiles('wowless/vcpkg.json') }}
+          restore-keys: vcpkg-wowless-${{ runner.os }}-
+      - name: Build and run wowless (${{ env.WOWLESS_PRODUCT }})
+        working-directory: wowless
+        env:
+          VCPKG_DEFAULT_BINARY_CACHE: ${{ github.workspace }}/wowless/vcpkg-cache
+        run: |
+          mkdir -p "$VCPKG_DEFAULT_BINARY_CACHE"
+          cmake --preset default
+          cmake --build --preset default --target "wowless_${WOWLESS_PRODUCT}" "${WOWLESS_PRODUCT}"
+          "build/wowless_${WOWLESS_PRODUCT}" run -p "${WOWLESS_PRODUCT}" -l 3 \
+            --addondir "${{ github.workspace }}/${{ steps.addon.outputs.name }}" \
+            -o "${{ github.workspace }}/wowless.log"
+      - name: Check wowless log for errors
+        run: |
+          ADDON="${{ steps.addon.outputs.name }}"
+          LOG="${{ github.workspace }}/wowless.log"
+          grep -q "using toc Interface/AddOns/${ADDON}/${ADDON}.toc" "$LOG"
+          grep -q "sending event ADDON_LOADED (\"${ADDON}\", false)" "$LOG"
+          # wowless calls os.exit(0) on Lua errors, so inspect the log directly
+          if grep -nE '^\[[0-9.]+\] error:' "$LOG"; then
+            echo "::error::wowless reported Lua errors (see wowless.log artifact)"
+            exit 1
+          fi
+          if grep -nE "^\[[0-9.]+\] warning:.*${ADDON}" "$LOG"; then
+            echo "::error::wowless reported ${ADDON} warnings (see wowless.log artifact)"
+            exit 1
+          fi
+          echo "wowless ${WOWLESS_PRODUCT} check passed: 0 errors, 0 ${ADDON} warnings."
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: wowless-log
+          path: wowless.log
+
+  release:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: release-main
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Check if TOC version is unreleased
+        id: ver
+        run: |
+          shopt -s nullglob
+          tocs=(*/*.toc)
+          if [[ ${#tocs[@]} -ne 1 ]]; then
+            echo "Expected 1 <AddonName>/<AddonName>.toc folder, found ${#tocs[@]}" >&2
+            exit 1
+          fi
+          addon="$(dirname "${tocs[0]}")"
+          ver="$(awk '/^## Version:/ {print $3}' "${tocs[0]}")"
+          if ! [[ "$ver" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Invalid TOC version: '$ver'" >&2
+            exit 1
+          fi
+          echo "addon=${addon}" >> "$GITHUB_OUTPUT"
+          echo "ver=${ver}" >> "$GITHUB_OUTPUT"
+          echo "tag=v${ver}" >> "$GITHUB_OUTPUT"
+          if git rev-parse -q --verify "refs/tags/v${ver}" >/dev/null; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+            echo "Tag v${ver} already exists — skipping release."
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Package addon
+        if: steps.ver.outputs.exists == 'false'
+        run: |
+          ADDON="${{ steps.ver.outputs.addon }}"
+          VER="${{ steps.ver.outputs.ver }}"
+          mkdir -p dist
+          zip -r "dist/${ADDON}-${VER}.zip" "${ADDON}"
+          unzip -l "dist/${ADDON}-${VER}.zip"
+      - name: Publish GitHub Release
+        if: steps.ver.outputs.exists == 'false'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ADDON="${{ steps.ver.outputs.addon }}"
+          TAG="${{ steps.ver.outputs.tag }}"
+          VER="${{ steps.ver.outputs.ver }}"
+          gh release create "${TAG}" \
+            "dist/${ADDON}-${VER}.zip" \
+            --target "${{ github.sha }}" \
+            --title "${ADDON} ${TAG}" \
+            --generate-notes

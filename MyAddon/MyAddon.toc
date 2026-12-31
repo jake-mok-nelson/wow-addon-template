@@ -1,0 +1,8 @@
+## Interface: 16001
+## Title: MyAddon
+## Notes: Minimal starter addon for World of Warcraft (WoW Forever 16001).
+## Author: YourName
+## Version: 0.1.0
+## SavedVariables: MyAddonDB
+
+Core.lua

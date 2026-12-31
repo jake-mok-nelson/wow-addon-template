@@ -1,0 +1,14 @@
+package-as: MyAddon
+
+move-folders:
+  MyAddon/MyAddon: MyAddon
+
+ignore:
+  - .github
+  - .gitignore
+  - .luacheckrc
+  - .pkgmeta
+  - AGENTS.md
+  - Makefile
+  - README.md
+  - scripts
