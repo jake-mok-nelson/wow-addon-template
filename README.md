@@ -5,16 +5,17 @@ Reusable template repository for **World of Warcraft** addons (defaulting to **W
 - Safe `make install` with `AddOns/` overwrite protection and `DEST` / `WOW_ADDONS_DIR` overrides
 - Single-source-of-truth versioning (`<AddonName>.toc` → `C_AddOns.GetAddOnMetadata` → `Makefile` → GitHub Release)
 - GitHub Actions CI running cheap static checks first, then headless **`wowless`** (`elune` taint-aware Lua 5.1)
-- Automatic serialized GitHub Releases whenever `## Version:` in `.toc` has no matching `v<version>` tag
+- Automatic serialized releases via **`BigWigsMods/packager@v2.7.0`** (GitHub Releases + `release.json`, plus optional CurseForge / Wago / WoWInterface) whenever `## Version:` in `.toc` has no matching `v<version>` tag or a `v*` tag is pushed
 
 ## Use This Template
 1. Click **Use this template** → create your new repository.
 2. Rename `MyAddon/` and `MyAddon/MyAddon.toc` to your addon name (`^[A-Za-z0-9_]+$`), then update:
    - `<AddonName>/<AddonName>.toc` (`## Interface:`, `## Title:`, `## Notes:`, `## Author:`, `## Version: 0.1.0`, `## SavedVariables:`)
    - `<AddonName>/Core.lua` (global table name, `"MyAddon"` fallback, `SavedVariables` table, `RunSelfTests`, slash command `/myaddon`)
-   - `.luacheckrc` (`globals`) and `.pkgmeta` (`package-as`)
+   - `.luacheckrc` (`globals`) and `.pkgmeta` (`package-as` and `move-folders: <AddonName>/<AddonName>: <AddonName>`)
 3. If targeting another WoW flavor instead of WoW Forever, update `## Interface:` in the `.toc` and `WOWLESS_PRODUCT` in `.github/workflows/ci-release.yml` (`wow`, `wow_classic_era`, `wow_classic`, `wowf`), and verify `WOWLESS_REF` supports that build.
-4. Push to `main` — CI runs `make test` + `wowless`, and automatically tags & publishes `v0.1.0` with `<AddonName>-0.1.0.zip` (auto-release is skipped while the folder is still named `MyAddon`, so your first release after renaming won't collide with `v0.1.0`).
+4. *(Optional)* For automatic CurseForge uploads, add `## X-Curse-Project-ID: <id>` to your `.toc` and set `CF_API_TOKEN` in repo Actions secrets (also supports `WAGO_API_TOKEN` and `WOWI_API_TOKEN`).
+5. Push to `main` — CI runs `make test` + `wowless`, creates an annotated `v0.1.0` tag, and publishes via `BigWigsMods/packager` (auto-release is skipped while the folder is still named `MyAddon`, so your first release after renaming won't collide with `v0.1.0`). You can also push `v*` tags directly.
 
 > `Makefile`, `scripts/install.sh`, `scripts/verify_addon.py`, and `.github/workflows/ci-release.yml` all **auto-detect** the single `<AddonName>/<AddonName>.toc` directory.
 
@@ -42,11 +43,11 @@ sudo apt install -y lua-check lua5.1
 - `MyAddon/` — Clean shipping addon folder (only runtime files + optional `OFL.txt`/`LICENSE*`)
 - `Makefile` — Test, install, package (`dist/`), and clean targets
 - `.luacheckrc` — Lua 5.1 + WoW lint config
-- `.pkgmeta` — Optional packager config (ignores repo metadata/scripts)
+- `.pkgmeta` — `BigWigsMods/packager` config (`package-as`, `move-folders` to flatten `<AddonName>/<AddonName>`, and `ignore` list)
 - `AGENTS.md` — Repo rules and WoW `16001` / 12.0-engine guardrails for coding agents
 - `scripts/install.sh` — Safe sync script into `Interface/AddOns/<AddonName>`
 - `scripts/verify_addon.py` — Stdlib-only off-client verifier (cleanliness, TOC, XML, TGA, TTF `cmap`, Lua balance & `16001` checks)
-- `.github/workflows/ci-release.yml` — Fail-fast `test` (`make test` → `wowless`, per-ref cancel-in-progress) + serialized `release` on TOC-version drift
+- `.github/workflows/ci-release.yml` — Fail-fast `test` (`make test` → `wowless`, per-ref cancel-in-progress) + serialized `release` via `BigWigsMods/packager@v2.7.0` on TOC-version drift or `v*` tag push
 
 ## CI Notes
 - `wowless` is pinned to a tested commit SHA (`WOWLESS_REF`) and caches `wowless/vcpkg-cache`. The first run compiles `vcpkg` dependencies (~8 min); subsequent runs reuse the cache.

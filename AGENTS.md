@@ -8,7 +8,7 @@ Instructions for coding agents working in this World of Warcraft addon repositor
 - `scripts/install.sh` — Safely syncs `<AddonName>/` to WoW `AddOns/<AddonName>` (refuses to target `AddOns/` directly or missing parent directories).
 - `Makefile` — Auto-discovers `<AddonName>/<AddonName>.toc` (`test`, `install`, `build`, `clean`).
 - `.luacheckrc` — Lua 5.1 lint config (auto-run by `make test` when `luacheck` is installed).
-- `.github/workflows/ci-release.yml` — Runs `make test` first (fail fast), then headless `wowless` (`elune` taint-aware Lua 5.1) with per-ref `cancel-in-progress: true`, and publishes a serialized GitHub Release ZIP when `## Version:` in `.toc` has no matching `v<version>` tag.
+- `.github/workflows/ci-release.yml` — Runs `make test` first (fail fast), then headless `wowless` (`elune` taint-aware Lua 5.1) with per-ref `cancel-in-progress: true`, and publishes via `BigWigsMods/packager` (using `.pkgmeta` `move-folders`) when `## Version:` in `.toc` has no matching `v<version>` tag or when a `v*` tag is pushed.
 
 ## Commands
 ```bash

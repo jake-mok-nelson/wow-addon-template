@@ -1,5 +1,8 @@
 package-as: MyAddon
 
+move-folders:
+  MyAddon/MyAddon: MyAddon
+
 ignore:
   - .github
   - .gitignore

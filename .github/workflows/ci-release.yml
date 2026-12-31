@@ -3,6 +3,8 @@ name: CI & Release
 on:
   push:
     branches: [main]
+    tags:
+      - 'v*'
   pull_request:
 
 env:
@@ -113,19 +115,19 @@ jobs:
           path: wowless.log
 
   release:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
     needs: test
     runs-on: ubuntu-latest
     permissions:
       contents: write
     concurrency:
-      group: release-main
+      group: release
       cancel-in-progress: false
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - name: Check if TOC version is unreleased
+      - name: Check addon and resolve release tag
         id: ver
         run: |
           shopt -s nullglob
@@ -145,40 +147,42 @@ jobs:
             echo "Skipping auto-release for unrenamed template 'MyAddon'."
             exit 0
           fi
+          if [[ "$GITHUB_REF" == refs/tags/* ]]; then
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+            echo "tag=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
+            echo "addon=${addon}" >> "$GITHUB_OUTPUT"
+            echo "Using pushed tag: ${GITHUB_REF_NAME}"
+            exit 0
+          fi
           ver="$(awk '/^## Version:/ {sub(/^## Version:[[:space:]]*/, ""); sub(/[[:space:]\r]*$/, ""); print; exit}' "${tocs[0]}")"
           if ! [[ "$ver" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
             echo "Invalid TOC version: '$ver'" >&2
             exit 1
           fi
+          tag="v${ver}"
           echo "addon=${addon}" >> "$GITHUB_OUTPUT"
-          echo "ver=${ver}" >> "$GITHUB_OUTPUT"
-          echo "tag=v${ver}" >> "$GITHUB_OUTPUT"
-          if git rev-parse -q --verify "refs/tags/v${ver}" >/dev/null; then
+          echo "tag=${tag}" >> "$GITHUB_OUTPUT"
+          if git rev-parse -q --verify "refs/tags/${tag}" >/dev/null; then
             echo "skip=true" >> "$GITHUB_OUTPUT"
-            echo "Tag v${ver} already exists — skipping release."
+            echo "Tag ${tag} already exists — skipping release."
           else
             echo "skip=false" >> "$GITHUB_OUTPUT"
           fi
-      - name: Package addon
-        if: steps.ver.outputs.skip == 'false'
+      - name: Create and push annotated tag
+        if: steps.ver.outputs.skip == 'false' && !startsWith(github.ref, 'refs/tags/')
         env:
-          ADDON_NAME: ${{ steps.ver.outputs.addon }}
-          VERSION: ${{ steps.ver.outputs.ver }}
-        run: |
-          mkdir -p dist
-          zip -ry "dist/${ADDON_NAME}-${VERSION}.zip" "${ADDON_NAME}"
-          unzip -l "dist/${ADDON_NAME}-${VERSION}.zip"
-      - name: Publish GitHub Release
-        if: steps.ver.outputs.skip == 'false'
-        env:
-          GH_TOKEN: ${{ github.token }}
           ADDON_NAME: ${{ steps.ver.outputs.addon }}
           TAG: ${{ steps.ver.outputs.tag }}
-          VERSION: ${{ steps.ver.outputs.ver }}
-          TARGET_SHA: ${{ github.sha }}
         run: |
-          gh release create "${TAG}" \
-            "dist/${ADDON_NAME}-${VERSION}.zip" \
-            --target "${TARGET_SHA}" \
-            --title "${ADDON_NAME} ${TAG}" \
-            --generate-notes
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -a "${TAG}" -m "${ADDON_NAME} ${TAG}"
+          git push origin "${TAG}"
+      - name: Package and publish with BigWigsMods/packager
+        if: steps.ver.outputs.skip == 'false'
+        uses: BigWigsMods/packager@v2.7.0
+        env:
+          GH_API_TOKEN: ${{ github.token }}
+          CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
+          WAGO_API_TOKEN: ${{ secrets.WAGO_API_TOKEN }}
+          WOWI_API_TOKEN: ${{ secrets.WOWI_API_TOKEN }}
