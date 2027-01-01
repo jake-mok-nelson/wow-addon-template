@@ -168,6 +168,15 @@ jobs:
           else
             echo "skip=false" >> "$GITHUB_OUTPUT"
           fi
+      - name: Validate CurseForge Project ID
+        if: steps.ver.outputs.skip == 'false'
+        env:
+          CF_PROJECT_ID: ${{ vars.CF_PROJECT_ID }}
+        run: |
+          if ! [[ "${CF_PROJECT_ID}" =~ ^[0-9]+$ ]]; then
+            echo "ERROR: Repository variable CF_PROJECT_ID must be set to your numeric CurseForge Project ID." >&2
+            exit 1
+          fi
       - name: Create and push annotated tag
         if: steps.ver.outputs.skip == 'false' && !startsWith(github.ref, 'refs/tags/')
         env:
@@ -180,9 +189,15 @@ jobs:
           git push origin "${TAG}"
       - name: Package and publish with BigWigsMods/packager
         if: steps.ver.outputs.skip == 'false'
-        uses: BigWigsMods/packager@v2.7.0
         env:
+          TAG: ${{ steps.ver.outputs.tag }}
+          CF_PROJECT_ID: ${{ vars.CF_PROJECT_ID }}
           GH_API_TOKEN: ${{ github.token }}
           CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
           WAGO_API_TOKEN: ${{ secrets.WAGO_API_TOKEN }}
           WOWI_API_TOKEN: ${{ secrets.WOWI_API_TOKEN }}
+        run: |
+          git clone --depth 1 --branch v2.7.0 https://github.com/BigWigsMods/packager.git "${RUNNER_TEMP}/packager"
+          # Override GITHUB_REF in the shell so BigWigsMods/packager doesn't skip the tag just created on main.
+          GITHUB_REF="refs/tags/${TAG}" GITHUB_REF_NAME="${TAG}" \
+            "${RUNNER_TEMP}/packager/release.sh" -p "${CF_PROJECT_ID}"
