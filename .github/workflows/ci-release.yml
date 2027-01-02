@@ -168,15 +168,25 @@ jobs:
           else
             echo "skip=false" >> "$GITHUB_OUTPUT"
           fi
-      - name: Validate CurseForge Project ID
+      - name: Resolve CurseForge Project ID
+        id: cf
         if: steps.ver.outputs.skip == 'false'
         env:
-          CF_PROJECT_ID: ${{ vars.CF_PROJECT_ID }}
+          ADDON_NAME: ${{ steps.ver.outputs.addon }}
+          CF_PROJECT_ID_VAR: ${{ vars.CF_PROJECT_ID }}
         run: |
-          if ! [[ "${CF_PROJECT_ID}" =~ ^[0-9]+$ ]]; then
-            echo "ERROR: Repository variable CF_PROJECT_ID must be set to your numeric CurseForge Project ID." >&2
+          toc_id="$(awk '/^## X-Curse-Project-ID:/ {sub(/^## X-Curse-Project-ID:[[:space:]]*/, ""); sub(/[[:space:]\r]*$/, ""); print; exit}' "${ADDON_NAME}/${ADDON_NAME}.toc")"
+          cf_id="${CF_PROJECT_ID_VAR:-$toc_id}"
+          if ! [[ "${cf_id}" =~ ^[0-9]+$ ]]; then
+            echo "ERROR: Set repository variable CF_PROJECT_ID or add '## X-Curse-Project-ID: <id>' to ${ADDON_NAME}/${ADDON_NAME}.toc." >&2
             exit 1
           fi
+          source_label="TOC"
+          if [[ -n "${CF_PROJECT_ID_VAR}" ]]; then
+            source_label="vars.CF_PROJECT_ID"
+          fi
+          echo "project_id=${cf_id}" >> "$GITHUB_OUTPUT"
+          echo "Using CurseForge Project ID: ${cf_id} (source: ${source_label})"
       - name: Create and push annotated tag
         if: steps.ver.outputs.skip == 'false' && !startsWith(github.ref, 'refs/tags/')
         env:
@@ -191,7 +201,7 @@ jobs:
         if: steps.ver.outputs.skip == 'false'
         env:
           TAG: ${{ steps.ver.outputs.tag }}
-          CF_PROJECT_ID: ${{ vars.CF_PROJECT_ID }}
+          CF_PROJECT_ID: ${{ steps.cf.outputs.project_id }}
           GH_API_TOKEN: ${{ github.token }}
           CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
           WAGO_API_TOKEN: ${{ secrets.WAGO_API_TOKEN }}

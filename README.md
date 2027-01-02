@@ -14,7 +14,7 @@ Reusable template repository for **World of Warcraft** addons (defaulting to **W
    - `<AddonName>/Core.lua` (global table name, `"MyAddon"` fallback, `SavedVariables` table, `RunSelfTests`, slash command `/myaddon`)
    - `.luacheckrc` (`globals`) and `.pkgmeta` (`package-as` and `move-folders: <AddonName>/<AddonName>: <AddonName>`)
 3. If targeting another WoW flavor instead of WoW Forever, update `## Interface:` in the `.toc` and `WOWLESS_PRODUCT` in `.github/workflows/ci-release.yml` (`wow`, `wow_classic_era`, `wow_classic`, `wowf`), and verify `WOWLESS_REF` supports that build.
-4. Set the `CF_PROJECT_ID` repository variable (numeric CurseForge Project ID) and `CF_API_TOKEN` secret in GitHub repo **Settings → Secrets and variables → Actions**. Releases fail before tagging if `CF_PROJECT_ID` is missing or non-numeric. (Optional secrets: `WAGO_API_TOKEN`, `WOWI_API_TOKEN`.)
+4. Set the CurseForge Project ID either via `## X-Curse-Project-ID: <id>` in your `.toc` or the `CF_PROJECT_ID` repository variable (overrides `.toc`), and set the `CF_API_TOKEN` secret in GitHub repo **Settings → Secrets and variables → Actions**. Releases fail before tagging if no numeric ID is found. (Optional secrets: `WAGO_API_TOKEN`, `WOWI_API_TOKEN`.)
 5. Push to `main` — CI runs `make test` + `wowless`, creates an annotated `v0.1.0` tag, and publishes via `BigWigsMods/packager` (auto-release is skipped while the folder is still named `MyAddon`, so your first release after renaming won't collide with `v0.1.0`). You can also push `v*` tags directly.
 
 > `Makefile`, `scripts/install.sh`, `scripts/verify_addon.py`, and `.github/workflows/ci-release.yml` all **auto-detect** the single `<AddonName>/<AddonName>.toc` directory.
